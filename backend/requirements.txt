@@ -1,0 +1,7 @@
+django
+djangorestframework
+PyPDF2
+spacy
+supabase
+django-cors-headers
+python-dotenv
