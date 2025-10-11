@@ -32,7 +32,17 @@ code {
   gap: 16px;
 }
 .auth-brand { text-align: center; }
-.auth-brand .brand-logo { height: 100px; width: auto; object-fit: contain; filter: drop-shadow(0 6px 18px rgba(0,0,0,0.35)); }
+.auth-brand .brand-logo { 
+  height: 100px; 
+  width: auto; 
+  object-fit: contain; 
+  filter: drop-shadow(0 6px 18px rgba(0,0,0,0.35)); 
+  transition: filter 0.3s ease, box-shadow 0.3s ease;
+  border-radius: 8px;
+}
+.auth-brand .brand-logo:hover {
+  box-shadow: 0 0 0 3px rgba(77, 225, 255, 0.8);
+}
 .auth-card {
   width: 100%;
   max-width: 560px;
@@ -41,6 +51,19 @@ code {
   border-radius: 14px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.25);
   overflow: hidden;
+  transition: box-shadow 0.5s ease, border-color 0.5s ease, transform 0.3s ease;
+  position: relative;
+}
+.auth-card:hover,
+.auth-card:focus-within {
+  box-shadow: 
+    0 10px 40px rgba(0,0,0,0.4),
+    0 0 20px rgba(77, 225, 255, 0.4),
+    0 0 40px rgba(77, 225, 255, 0.3),
+    0 0 80px rgba(77, 225, 255, 0.2),
+    0 0 120px rgba(123, 92, 255, 0.15);
+  border-color: rgba(77, 225, 255, 0.5);
+  transform: translateY(-2px);
 }
 .auth-header { padding: 16px; font-weight: 700; border-bottom: 1px solid #1e2440; background: linear-gradient(135deg, rgba(123,92,255,0.12), rgba(77,225,255,0.12)); }
 .brand-logo { height: 48px; width: auto; vertical-align: middle; margin-right: 8px; object-fit: contain; }
@@ -49,7 +72,20 @@ code {
 .auth-body .btn { padding: 12px 16px; font-size: 16px; }
 .field { display: grid; gap: 6px; margin-bottom: 12px; }
 .field label { color: #aeb4c0; font-size: 14px; }
-.field input { background: #0f1220; border: 1px solid #2a335b; color: #e7e9ee; border-radius: 10px; padding: 10px 12px; }
+.field input { 
+  background: #0f1220; 
+  border: 1px solid #2a335b; 
+  color: #e7e9ee; 
+  border-radius: 10px; 
+  padding: 10px 12px; 
+  transition: border-color 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
+}
+.field input:focus {
+  outline: none;
+  border-color: rgba(77, 225, 255, 0.6);
+  background: #12162a;
+  box-shadow: 0 0 0 3px rgba(77, 225, 255, 0.1), 0 0 20px rgba(77, 225, 255, 0.15);
+}
 .btn-block { width: 100%; }
 .hint { color: #6f7686; font-size: 12px; text-align: center; margin-top: 10px; }
 
@@ -156,5 +192,3 @@ code {
   .grid { grid-template-columns: 1fr; }
   .topbar .brand-logo { height: 48px; }
 }
-
-

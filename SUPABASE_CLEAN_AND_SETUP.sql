@@ -9,7 +9,7 @@
 -- STEP 1: DROP TABLE (this also removes all policies automatically)
 -- ============================================================================
 
-DROP TABLE IF EXISTS public.invoices_extracted CASCADE;
+
 
 -- ============================================================================
 -- STEP 2: CREATE FRESH TABLE
@@ -89,6 +89,33 @@ CREATE TRIGGER update_invoices_updated_at
     EXECUTE FUNCTION update_updated_at_column();
 
 -- ============================================================================
+-- STEP 7: CREATE RPC FUNCTION TO CHECK IF USER EXISTS
+-- ============================================================================
+-- This function allows the frontend to verify if a user exists in Supabase
+-- before sending password reset emails
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.check_user_exists(user_email TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+  -- Check if user with this email exists in auth.users table
+  RETURN EXISTS (
+    SELECT 1 
+    FROM auth.users 
+    WHERE email = user_email
+  );
+END;
+$$;
+
+-- Grant execute permission to authenticated and anonymous users
+GRANT EXECUTE ON FUNCTION public.check_user_exists(TEXT) TO anon, authenticated;
+
+COMMENT ON FUNCTION public.check_user_exists IS 'Checks if a user exists in auth.users by email before password reset';
+
+-- ============================================================================
 -- ✅ DONE! Your database is ready.
 -- 
 -- Next steps:
@@ -106,3 +133,5 @@ SELECT
 FROM pg_policies 
 WHERE tablename = 'invoices_extracted'
 ORDER BY policyname;
+
+SELECT 'RPC Function: check_user_exists created!' as rpc_status;

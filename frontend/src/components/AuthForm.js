@@ -37,26 +37,72 @@ export default function AuthForm({ onAuthed }) {
     onAuthed?.(data.session);
   };
 
-  // Sends password reset email
+  // Sends password reset email - but first checks if user exists in Supabase
   const handleReset = async (e) => {
     e.preventDefault();
     setError(''); setMessage('');
     setLoading(true);
-    const { error: err } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin,
-    });
-    setLoading(false);
-    if (err) return setError(err.message);
-    setMessage('Password reset email sent.');
+
+    try {
+      // Step 1: Check if user exists in Supabase auth.users table
+      console.log('Checking if user exists in Supabase:', email);
+      
+      // Call our custom RPC function to check if user exists
+      const { data: userExists, error: checkError } = await supabase
+        .rpc('check_user_exists', { user_email: email });
+
+      if (checkError) {
+        console.error('Error checking user existence:', checkError);
+        // If RPC doesn't exist, fall back to sending reset email anyway
+        console.log('RPC function not found, proceeding with reset email...');
+      } else if (userExists === false) {
+        // User does NOT exist in database
+        setLoading(false);
+        setError('❌ User not found in database. Please sign up first to create an account.');
+        console.log('User does not exist in Supabase database');
+        return;
+      }
+
+      // Step 2: User exists (or we couldn't verify), send reset email
+      console.log('✅ User exists in Supabase, sending reset email...');
+      const { error: err } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
+      
+      setLoading(false);
+      if (err) {
+        console.error('Reset email error:', err);
+        return setError(err.message);
+      }
+      
+      setMessage('✓ Password reset email sent. Check your inbox!');
+      console.log('Password reset email sent successfully');
+      
+    } catch (err) {
+      setLoading(false);
+      console.error('Unexpected error during password reset:', err);
+      setError('Failed to process password reset. Please try again.');
+    }
   };
 
   // Resend confirmation removed per request; rely on Supabase default email flow
 
   return (
     <div className="auth-wrapper" style={{ background: 'transparent' }}>
-      <div className="auth-brand">
-        <img src={(process.env.REACT_APP_LOGO_URL?.trim()) || (process.env.PUBLIC_URL + '/logo.jpeg')} alt="Company Logo" className="brand-logo" />
-      </div>
+      <a 
+        href="https://rekpo.ai/" 
+        target="_blank" 
+        rel="noopener noreferrer"
+        className="auth-brand"
+        style={{ textDecoration: 'none' }}
+      >
+        <img 
+          src={(process.env.REACT_APP_LOGO_URL?.trim()) || (process.env.PUBLIC_URL + '/logo.jpeg')} 
+          alt="REKPO.AI Logo" 
+          className="brand-logo"
+          style={{ cursor: 'pointer' }}
+        />
+      </a>
       <div className="auth-card">
         <div className="auth-header"><span>{mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset password'}</span></div>
         <form className="auth-body" onSubmit={mode === 'signin' ? handleSignIn : mode === 'signup' ? handleSignUp : handleReset}>

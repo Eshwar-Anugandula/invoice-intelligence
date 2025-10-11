@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import UploadForm from './components/UploadForm';
 import AuthForm from './components/AuthForm';
+import ResetPasswordForm from './components/ResetPasswordForm';
 import ErrorBoundary from './components/ErrorBoundary';
 import { supabase } from './supabaseClient';
 
@@ -15,6 +16,7 @@ import { supabase } from './supabaseClient';
 function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [showPasswordReset, setShowPasswordReset] = useState(false);
 
   // Memoized logo source computation
   const logoSrc = useMemo(() => {
@@ -24,8 +26,17 @@ function App() {
 
   // Check if this is a recovery/reset password flow
   const isRecoveryFlow = useMemo(() => {
-    return typeof window !== 'undefined' && 
-           window.location.hash.includes('type=recovery');
+    if (typeof window === 'undefined') return false;
+    const hash = window.location.hash;
+    return hash.includes('type=recovery') || hash.includes('recovery_token');
+  }, []);
+
+  // Memoized handler for password reset completion
+  const handlePasswordResetComplete = useCallback(() => {
+    setShowPasswordReset(false);
+    setIsLoggedIn(false);
+    // Clear the URL hash
+    window.location.hash = '';
   }, []);
 
   // Memoized logout handler
@@ -52,11 +63,18 @@ function App() {
 
     const initAuth = async () => {
       try {
-        // Don't sign out if user is in recovery flow
-        if (!isRecoveryFlow) {
+        // If recovery flow, show password reset form
+        if (isRecoveryFlow) {
+          if (mounted) {
+            setShowPasswordReset(true);
+            setIsLoggedIn(false);
+          }
+        } else {
+          // Normal flow - sign out
           await supabase.auth.signOut();
           if (mounted) {
             setIsLoggedIn(false);
+            setShowPasswordReset(false);
           }
         }
 
@@ -64,8 +82,22 @@ function App() {
         const { data } = supabase.auth.onAuthStateChange((event, session) => {
           if (!mounted) return;
           
-          console.log('Auth state changed:', event);
-          setIsLoggedIn(!!session);
+          console.log('Auth state changed:', event, 'Session:', session ? 'exists' : 'none');
+          
+          // Handle password recovery - FORCE user to reset password
+          if (event === 'PASSWORD_RECOVERY' || 
+              (session && window.location.hash.includes('type=recovery'))) {
+            console.log('🔐 Password recovery mode - showing reset form');
+            setShowPasswordReset(true);
+            setIsLoggedIn(false);
+          } else if (event === 'SIGNED_IN' && !window.location.hash.includes('type=recovery')) {
+            // Normal sign in (not from recovery link)
+            setIsLoggedIn(!!session);
+            setShowPasswordReset(false);
+          } else if (event === 'SIGNED_OUT') {
+            setIsLoggedIn(false);
+            setShowPasswordReset(false);
+          }
         });
 
         subscription = data?.subscription;
@@ -109,7 +141,21 @@ function App() {
   return (
     <ErrorBoundary>
       <div className="App">
-        {!isLoggedIn ? (
+        {showPasswordReset ? (
+          // Show password reset form when user clicks reset link
+          <div 
+            className="auth-wrapper" 
+            style={{
+              backgroundImage: `linear-gradient(135deg, rgba(15,18,32,0.8), rgba(20,24,43,0.85)), url(${logoSrc})`,
+              backgroundPosition: 'left center',
+              backgroundRepeat: 'no-repeat',
+              backgroundSize: 'auto 100%'
+            }}
+          >
+            <ResetPasswordForm onPasswordReset={handlePasswordResetComplete} />
+          </div>
+        ) : !isLoggedIn ? (
+          // Show normal login/signup form
           <div 
             className="auth-wrapper" 
             style={{
@@ -122,29 +168,35 @@ function App() {
             <AuthForm onAuthed={handleAuthSuccess} />
           </div>
         ) : (
-          <div>
-            <div className="topbar">
-              <div className="logo">
-                <img 
-                  src={logoSrc} 
-                  alt="Company Logo" 
-                  className="brand-logo"
-                  onError={(e) => {
-                    // Fallback if logo fails to load
-                    e.target.style.display = 'none';
-                  }}
-                />
-              </div>
-              <button 
-                className="btn" 
-                onClick={handleLogout}
-                aria-label="Logout"
-              >
-                Log Out
-              </button>
-            </div>
-            <UploadForm />
+        <div>
+          <div className="topbar">
+            <a 
+              href="https://rekpo.ai/" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="logo"
+              style={{ textDecoration: 'none', color: 'inherit' }}
+            >
+              <img 
+                src={logoSrc} 
+                alt="REKPO.AI Logo" 
+                className="brand-logo"
+                onError={(e) => {
+                  // Fallback if logo fails to load
+                  e.target.style.display = 'none';
+                }}
+              />
+            </a>
+            <button 
+              className="btn btn-logout" 
+              onClick={handleLogout}
+              aria-label="Logout"
+            >
+              Log Out
+            </button>
           </div>
+          <UploadForm />
+        </div>
         )}
       </div>
     </ErrorBoundary>
