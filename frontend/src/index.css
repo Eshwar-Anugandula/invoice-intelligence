@@ -73,25 +73,51 @@ code {
 .field { display: grid; gap: 6px; margin-bottom: 12px; }
 .field label { color: #aeb4c0; font-size: 14px; }
 .field input { 
-  background: #0f1220; 
+  background: rgba(15, 18, 32, 0.6); 
   border: 1px solid #2a335b; 
   color: #e7e9ee; 
   border-radius: 10px; 
   padding: 10px 12px; 
+  width: 100%;
+  box-sizing: border-box;
   transition: border-color 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
 }
 .field input:focus {
   outline: none;
   border-color: rgba(77, 225, 255, 0.6);
-  background: #12162a;
+  background: rgba(18, 22, 42, 0.8);
   box-shadow: 0 0 0 3px rgba(77, 225, 255, 0.1), 0 0 20px rgba(77, 225, 255, 0.15);
+}
+.field input:-webkit-autofill,
+.field input:-webkit-autofill:hover,
+.field input:-webkit-autofill:focus,
+.field input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px rgba(15, 18, 32, 0.95) inset !important;
+  -webkit-text-fill-color: #e7e9ee !important;
+  box-shadow: 0 0 0 1000px rgba(15, 18, 32, 0.95) inset !important;
+  border: 1px solid #2a335b !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+.field input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px rgba(18, 22, 42, 0.95) inset, 0 0 0 3px rgba(77, 225, 255, 0.1), 0 0 20px rgba(77, 225, 255, 0.15) !important;
+  box-shadow: 0 0 0 1000px rgba(18, 22, 42, 0.95) inset, 0 0 0 3px rgba(77, 225, 255, 0.1), 0 0 20px rgba(77, 225, 255, 0.15) !important;
+  border-color: rgba(77, 225, 255, 0.6) !important;
 }
 .btn-block { width: 100%; }
 .hint { color: #6f7686; font-size: 12px; text-align: center; margin-top: 10px; }
 
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid #1e2440; background: #14182b; position: sticky; top: 0; z-index: 10; }
 .logo { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: 0.4px; }
-.topbar .brand-logo { height: 80px; }
+.topbar .brand-logo { 
+  height: 80px;
+  transition: filter 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
+  border-radius: 8px;
+}
+.topbar .brand-logo:hover {
+  box-shadow: 0 0 0 3px rgba(77, 225, 255, 0.8);
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+}
 
 .hero {
   text-align: center;
@@ -175,10 +201,12 @@ code {
 .preview-filename { font-size: 12px; color: #aeb4c0; margin-top: 8px; }
 
 .actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
-.btn { border: 0; padding: 10px 14px; border-radius: 10px; cursor: pointer; transition: transform .05s ease, filter .2s ease, background .2s ease; }
+.btn { border: 0; padding: 10px 14px; border-radius: 10px; cursor: pointer; transition: transform .05s ease, filter .2s ease, background .2s ease; font-weight: 700; }
 .btn:active { transform: translateY(1px); }
-.btn-primary { background: linear-gradient(135deg, #7b5cff, #4de1ff); color: #0f1220; font-weight: 700; }
+.btn-primary { background: linear-gradient(135deg, #7b5cff, #4de1ff); color: #0f1220; }
 .btn-primary:hover { background: linear-gradient(135deg, #8a6dff, #6ae8ff); filter: brightness(1.05); }
+.btn-logout { background: linear-gradient(135deg, #7b5cff, #4de1ff); color: #0f1220; }
+.btn-logout:hover { background: linear-gradient(135deg, #8a6dff, #6ae8ff); filter: brightness(1.05); }
 .error { color: #ff6b6b; font-size: 14px; }
 
 .results-card .row { display: grid; grid-template-columns: 140px 1fr; padding: 8px 0; border-bottom: 1px dashed #2a335b; }
