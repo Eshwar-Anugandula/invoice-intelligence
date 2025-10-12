@@ -5,3 +5,12 @@ spacy
 supabase
 django-cors-headers
 python-dotenv
+google-generativeai
+pytesseract
+paddlepaddle
+paddleocr
+opencv-python
+Pillow
+pdf2image
+groq
+requests
