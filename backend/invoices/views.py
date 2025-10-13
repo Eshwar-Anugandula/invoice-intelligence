@@ -7,6 +7,7 @@ import os
 import tempfile
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
 from django.shortcuts import render
 from django.core.cache import cache
 from rest_framework.views import APIView
@@ -40,10 +41,19 @@ class UploadInvoice(APIView):
     4. PDF Text + Groq LLM
     5. Conflict Resolution (Gemini Vision verification)
     
+    Features:
+    - Parallel processing for all 4 extractors (configurable)
+    - Timeout handling for each extractor
+    - Fallback mechanisms for failed extractors
+    - Comprehensive logging and performance metrics
+    
     Returns final verified result with all method results for transparency.
     """
     
     MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
+    PARALLEL_EXTRACTION = True  # Enable/disable parallel processing
+    EXTRACTION_TIMEOUT = 60  # Timeout per extractor in seconds
+    MAX_WORKERS = 4  # Maximum number of parallel workers
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -106,8 +116,9 @@ class UploadInvoice(APIView):
             # Resolve conflicts and get final result
             final_result = self._resolve_conflicts(temp_file_path, extraction_results)
             
-            # Calculate processing time
+            # Calculate processing time and extraction statistics
             processing_time = time.time() - start_time
+            extraction_stats = self._get_extraction_statistics(extraction_results)
             
             # Save to database
             invoice = self._save_invoice(
@@ -147,6 +158,11 @@ class UploadInvoice(APIView):
                     'ocr_groq': extraction_results.get('ocr_groq', {}),
                     'pdf_text_groq': extraction_results.get('pdf_text_groq', {}),
                 },
+                
+                # Performance and statistics
+                'extraction_statistics': extraction_stats,
+                'parallel_processing_enabled': self.PARALLEL_EXTRACTION,
+                'extraction_timeout_seconds': self.EXTRACTION_TIMEOUT,
                 
                 # Status
                 'status': 'success',
@@ -195,7 +211,7 @@ class UploadInvoice(APIView):
     
     def _run_all_extractors(self, file_path: str) -> Dict[str, Dict[str, Any]]:
         """
-        Run all four extraction methods.
+        Run all four extraction methods in parallel using ThreadPoolExecutor.
         
         Args:
             file_path: Path to the invoice file
@@ -205,65 +221,238 @@ class UploadInvoice(APIView):
         """
         results = {}
         
-        # Method 1: Regex extraction
-        logger.info("Running regex extraction...")
-        try:
-            if self.regex_extractor.is_available():
-                results['regex'] = self.regex_extractor.extract(file_path)
-                logger.info(f"Regex extraction completed: {results['regex'].get('invoice_number', 'N/A')}")
-            else:
-                results['regex'] = self._empty_result('regex')
-                logger.warning("Regex extractor not available")
-        except Exception as e:
-            logger.error(f"Regex extraction failed: {e}")
-            results['regex'] = self._empty_result('regex')
+        # Define extraction tasks with their respective extractors
+        extraction_tasks = [
+            ('regex', self.regex_extractor),
+            ('gemini_vision', self.gemini_vision_extractor),
+            ('ocr_groq', self.ocr_groq_extractor),
+            ('pdf_text_groq', self.pdf_text_groq_extractor)
+        ]
         
-        # Method 2: Gemini Vision extraction
-        logger.info("Running Gemini Vision extraction...")
-        try:
-            if self.gemini_vision_extractor.is_available():
-                results['gemini_vision'] = self.gemini_vision_extractor.extract(file_path)
-                logger.info(f"Gemini Vision extraction completed: {results['gemini_vision'].get('invoice_number', 'N/A')}")
-            else:
-                results['gemini_vision'] = self._empty_result('gemini_vision')
-                logger.warning("Gemini Vision extractor not available (API key not set)")
-        except Exception as e:
-            logger.error(f"Gemini Vision extraction failed: {e}")
-            results['gemini_vision'] = self._empty_result('gemini_vision')
+        logger.info(f"Starting {'parallel' if self.PARALLEL_EXTRACTION else 'sequential'} extraction with all 4 methods...")
+        start_time = time.time()
         
-        # Method 3: OCR + Groq extraction
-        logger.info("Running OCR + Groq extraction...")
-        try:
-            if self.ocr_groq_extractor.is_available():
-                results['ocr_groq'] = self.ocr_groq_extractor.extract(file_path)
-                logger.info(f"OCR + Groq extraction completed: {results['ocr_groq'].get('invoice_number', 'N/A')}")
-            else:
-                # Try fallback OCR
-                logger.warning("OCR + Groq extractor not available, trying fallback OCR...")
-                if self.simple_ocr_extractor.is_available():
-                    results['ocr_groq'] = self.simple_ocr_extractor.extract(file_path)
-                    logger.info("Fallback OCR extraction completed")
+        if self.PARALLEL_EXTRACTION:
+            # Use ThreadPoolExecutor for parallel execution
+            with ThreadPoolExecutor(max_workers=self.MAX_WORKERS, thread_name_prefix="extractor") as executor:
+                # Submit all extraction tasks
+                future_to_method = {}
+                
+                for method_name, extractor in extraction_tasks:
+                    if extractor.is_available():
+                        future = executor.submit(self._run_single_extractor, method_name, extractor, file_path)
+                        future_to_method[future] = method_name
+                        logger.info(f"Submitted {method_name} extraction task")
+                    else:
+                        logger.warning(f"{method_name} extractor not available, skipping")
+                        results[method_name] = self._empty_result(method_name)
+                
+                # Collect results as they complete (with timeout)
+                timeout_seconds = self.EXTRACTION_TIMEOUT
+                completed_count = 0
+                
+                for future in as_completed(future_to_method, timeout=timeout_seconds):
+                    method_name = future_to_method[future]
+                    completed_count += 1
+                    
+                    try:
+                        result = future.result(timeout=timeout_seconds)
+                        results[method_name] = result
+                        
+                        # Display detailed timing information
+                        extraction_time = result.get('extraction_time_seconds', 0)
+                        invoice_number = result.get('invoice_number', 'N/A')
+                        confidence = result.get('confidence', 0.0)
+                        
+                        logger.info(f"📊 {method_name.upper()} COMPLETED:")
+                        logger.info(f"   ⏱️  Time: {extraction_time:.2f}s")
+                        logger.info(f"   📄 Invoice: {invoice_number}")
+                        logger.info(f"   🎯 Confidence: {confidence:.2f}")
+                        
+                    except TimeoutError:
+                        logger.error(f"⏰ {method_name} extraction timed out after {timeout_seconds}s")
+                        timeout_result = self._empty_result(method_name)
+                        timeout_result['extraction_time_seconds'] = timeout_seconds
+                        timeout_result['extractor_name'] = method_name
+                        timeout_result['error'] = 'timeout'
+                        results[method_name] = timeout_result
+                        
+                    except Exception as e:
+                        logger.error(f"❌ {method_name} extraction failed: {e}")
+                        error_result = self._empty_result(method_name)
+                        error_result['extractor_name'] = method_name
+                        error_result['error'] = str(e)
+                        results[method_name] = error_result
+                    
+                    logger.info(f"🔄 Progress: {completed_count}/{len(future_to_method)} extractors completed")
+        else:
+            # Sequential processing fallback
+            logger.info("Using sequential processing mode")
+            for method_name, extractor in extraction_tasks:
+                if extractor.is_available():
+                    results[method_name] = self._run_single_extractor(method_name, extractor, file_path)
                 else:
-                    results['ocr_groq'] = self._empty_result('ocr_groq')
-                    logger.warning("Both OCR extractors not available")
-        except Exception as e:
-            logger.error(f"OCR + Groq extraction failed: {e}")
-            results['ocr_groq'] = self._empty_result('ocr_groq')
+                    logger.warning(f"{method_name} extractor not available, skipping")
+                    results[method_name] = self._empty_result(method_name)
         
-        # Method 4: PDF Text + Groq extraction
-        logger.info("Running PDF Text + Groq extraction...")
-        try:
-            if self.pdf_text_groq_extractor.is_available():
-                results['pdf_text_groq'] = self.pdf_text_groq_extractor.extract(file_path)
-                logger.info(f"PDF Text + Groq extraction completed: {results['pdf_text_groq'].get('invoice_number', 'N/A')}")
-            else:
-                results['pdf_text_groq'] = self._empty_result('pdf_text_groq')
-                logger.warning("PDF Text + Groq extractor not available (API key not set)")
-        except Exception as e:
-            logger.error(f"PDF Text + Groq extraction failed: {e}")
-            results['pdf_text_groq'] = self._empty_result('pdf_text_groq')
+        # Handle OCR fallback if needed
+        if 'ocr_groq' in results and results['ocr_groq'].get('invoice_number') == '':
+            logger.info("OCR + Groq failed, trying fallback OCR...")
+            try:
+                if self.simple_ocr_extractor.is_available():
+                    fallback_result = self.simple_ocr_extractor.extract(file_path)
+                    if fallback_result.get('invoice_number'):
+                        results['ocr_groq'] = fallback_result
+                        logger.info("Fallback OCR extraction successful")
+            except Exception as e:
+                logger.error(f"Fallback OCR extraction failed: {e}")
+        
+        total_time = time.time() - start_time
+        successful_extractions = sum(1 for result in results.values() if result.get('invoice_number'))
+        
+        logger.info(f"{'Parallel' if self.PARALLEL_EXTRACTION else 'Sequential'} extraction completed in {total_time:.2f} seconds")
+        logger.info(f"Successful extractions: {successful_extractions}/{len(results)}")
+        
+        # Log detailed timing summary
+        logger.info("=" * 60)
+        logger.info("📈 DETAILED TIMING SUMMARY")
+        logger.info("=" * 60)
+        
+        for method_name, result in results.items():
+            extraction_time = result.get('extraction_time_seconds', 0)
+            invoice_number = result.get('invoice_number', 'N/A')
+            confidence = result.get('confidence', 0.0)
+            status = "✅ SUCCESS" if invoice_number and invoice_number != 'N/A' else "❌ FAILED"
+            
+            logger.info(f"{method_name.upper():<15} | {status} | {extraction_time:>6.2f}s | Invoice: {invoice_number:<10} | Confidence: {confidence:.2f}")
+        
+        logger.info("=" * 60)
+        
+        # Log performance metrics
+        if self.PARALLEL_EXTRACTION:
+            individual_times = [result.get('extraction_time_seconds', 0) for result in results.values()]
+            max_time = max(individual_times) if individual_times else 0
+            min_time = min(individual_times) if individual_times else 0
+            avg_time = sum(individual_times) / len(individual_times) if individual_times else 0
+            
+            logger.info(f"⚡ PARALLEL PROCESSING ANALYSIS:")
+            logger.info(f"   Total Wall Time: {total_time:.2f}s")
+            logger.info(f"   Fastest Extractor: {min_time:.2f}s")
+            logger.info(f"   Slowest Extractor: {max_time:.2f}s")
+            logger.info(f"   Average Individual Time: {avg_time:.2f}s")
+            
+            # Calculate efficiency
+            if max_time > 0:
+                efficiency = (sum(individual_times) / max_time) * 100
+                logger.info(f"   Parallel Efficiency: {efficiency:.1f}%")
+            
+            # Estimate sequential time
+            estimated_sequential_time = sum(individual_times)
+            time_saved = estimated_sequential_time - total_time
+            if estimated_sequential_time > 0:
+                improvement_percent = (time_saved / estimated_sequential_time) * 100
+                logger.info(f"   Estimated Sequential Time: {estimated_sequential_time:.2f}s")
+                logger.info(f"   Time Saved: {time_saved:.2f}s ({improvement_percent:.1f}% improvement)")
+        
+        logger.info("=" * 60)
         
         return results
+    
+    def _run_single_extractor(self, method_name: str, extractor, file_path: str) -> Dict[str, Any]:
+        """
+        Run a single extractor with error handling and timing.
+        
+        Args:
+            method_name: Name of the extraction method
+            extractor: Extractor instance
+            file_path: Path to the invoice file
+        
+        Returns:
+            Extraction result dictionary with timing information
+        """
+        start_time = time.time()
+        try:
+            logger.info(f"🚀 Starting {method_name} extraction...")
+            result = extractor.extract(file_path)
+            
+            end_time = time.time()
+            extraction_time = end_time - start_time
+            
+            logger.info(f"✅ {method_name} extraction completed successfully in {extraction_time:.2f}s")
+            
+            # Add timing information to result
+            result['extraction_time_seconds'] = round(extraction_time, 2)
+            result['extractor_name'] = method_name
+            
+            return result
+            
+        except Exception as e:
+            end_time = time.time()
+            extraction_time = end_time - start_time
+            
+            logger.error(f"❌ {method_name} extraction failed after {extraction_time:.2f}s: {e}")
+            
+            error_result = self._empty_result(method_name)
+            error_result['extraction_time_seconds'] = round(extraction_time, 2)
+            error_result['extractor_name'] = method_name
+            error_result['error'] = str(e)
+            
+            return error_result
+    
+    def _get_extraction_statistics(self, extraction_results: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+        """
+        Calculate extraction statistics for performance monitoring.
+        
+        Args:
+            extraction_results: Results from all extraction methods
+        
+        Returns:
+            Dictionary with extraction statistics
+        """
+        stats = {
+            'total_methods': len(extraction_results),
+            'successful_methods': 0,
+            'failed_methods': 0,
+            'methods_with_data': {},
+            'confidence_scores': {},
+            'extraction_times': {},
+            'timing_analysis': {}
+        }
+        
+        for method_name, result in extraction_results.items():
+            has_invoice_number = bool(result.get('invoice_number'))
+            confidence = result.get('confidence', 0.0)
+            
+            if has_invoice_number:
+                stats['successful_methods'] += 1
+            else:
+                stats['failed_methods'] += 1
+            
+            stats['methods_with_data'][method_name] = {
+                'has_invoice_number': has_invoice_number,
+                'has_invoice_date': bool(result.get('invoice_date')),
+                'has_due_date': bool(result.get('due_date')),
+                'has_total_amount': bool(result.get('total_amount')),
+                'has_currency': bool(result.get('currency'))
+            }
+            
+            stats['confidence_scores'][method_name] = confidence
+            
+            # Add timing information
+            extraction_time = result.get('extraction_time_seconds', 0)
+            stats['extraction_times'][method_name] = extraction_time
+        
+        # Calculate timing analysis
+        individual_times = list(stats['extraction_times'].values())
+        if individual_times:
+            stats['timing_analysis'] = {
+                'fastest_time': min(individual_times),
+                'slowest_time': max(individual_times),
+                'average_time': sum(individual_times) / len(individual_times),
+                'total_individual_time': sum(individual_times)
+            }
+        
+        return stats
     
     def _resolve_conflicts(
         self,
