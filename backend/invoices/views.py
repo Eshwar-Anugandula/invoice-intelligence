@@ -24,6 +24,7 @@ from .extractors import (
     PDFTextGroqExtractor,
     ConflictResolver
 )
+from .extractors.simple_ocr_extractor import SimpleOCRExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ class UploadInvoice(APIView):
         self.gemini_vision_extractor = GeminiVisionExtractor()
         self.ocr_groq_extractor = OCRGroqExtractor()
         self.pdf_text_groq_extractor = PDFTextGroqExtractor()
+        self.simple_ocr_extractor = SimpleOCRExtractor()  # Fallback OCR
         self.conflict_resolver = ConflictResolver()
         
         logger.info("Invoice extraction pipeline initialized")
@@ -236,8 +238,14 @@ class UploadInvoice(APIView):
                 results['ocr_groq'] = self.ocr_groq_extractor.extract(file_path)
                 logger.info(f"OCR + Groq extraction completed: {results['ocr_groq'].get('invoice_number', 'N/A')}")
             else:
-                results['ocr_groq'] = self._empty_result('ocr_groq')
-                logger.warning("OCR + Groq extractor not available")
+                # Try fallback OCR
+                logger.warning("OCR + Groq extractor not available, trying fallback OCR...")
+                if self.simple_ocr_extractor.is_available():
+                    results['ocr_groq'] = self.simple_ocr_extractor.extract(file_path)
+                    logger.info("Fallback OCR extraction completed")
+                else:
+                    results['ocr_groq'] = self._empty_result('ocr_groq')
+                    logger.warning("Both OCR extractors not available")
         except Exception as e:
             logger.error(f"OCR + Groq extraction failed: {e}")
             results['ocr_groq'] = self._empty_result('ocr_groq')
