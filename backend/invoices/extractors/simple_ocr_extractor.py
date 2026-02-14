@@ -119,3 +119,7 @@ class SimpleOCRExtractor(BaseExtractor):
             'extraction_method': 'simple_ocr',
         })
 
+
+
+
+

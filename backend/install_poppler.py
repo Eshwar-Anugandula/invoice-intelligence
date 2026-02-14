@@ -92,3 +92,7 @@ if __name__ == "__main__":
     print("Testing Poppler installation...")
     test_poppler()
 
+
+
+
+

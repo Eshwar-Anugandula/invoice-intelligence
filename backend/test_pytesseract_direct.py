@@ -168,3 +168,7 @@ def test_pytesseract_directly():
 if __name__ == "__main__":
     test_pytesseract_directly()
 
+
+
+
+

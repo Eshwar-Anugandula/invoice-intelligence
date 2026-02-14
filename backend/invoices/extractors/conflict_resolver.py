@@ -146,7 +146,11 @@ class ConflictResolver:
             for method, result in extraction_results.items():
                 value = result.get(field)
                 confidence = result.get('confidence', 0.5)
-                if value and value != '':
+                # For total_amount, also accept numeric values
+                if field == 'total_amount':
+                    if value is not None and value != '' and str(value).strip():
+                        values.append((value, confidence, method))
+                elif value and value != '':
                     values.append((value, confidence, method))
             
             if values:
@@ -221,7 +225,7 @@ class ConflictResolver:
 1. **invoice_number**: Must be at least 5 characters with at least one digit
 2. **invoice_date**: Return in MM/DD/YYYY format
 3. **due_date**: Can be MM/DD/YYYY OR relative terms like "within 30 days", "Net 30", etc.
-4. **total_amount**: Numeric value only (no currency symbols)
+4. **total_amount**: Numeric value only (no currency symbols). IMPORTANT: Look for "Total", "Amount Due", "Balance", etc. Extract the number!
 5. **currency**: Currency code (USD, INR, EUR, etc.) or symbol - only if found
 
 **Output Format:**
@@ -230,11 +234,11 @@ Return ONLY a JSON object with the verified values:
     "invoice_number": "verified_value_or_empty",
     "invoice_date": "MM/DD/YYYY_or_empty",
     "due_date": "MM/DD/YYYY_or_relative_term_or_empty",
-    "total_amount": numeric_value_or_null,
+    "total_amount": "numeric_value_as_string_or_null",
     "currency": "currency_code_or_empty"
 }}
 
-Be precise and accurate. If a field cannot be determined from the image, use empty string ("") for text fields or null for amounts.
+Be precise and accurate. CRITICAL: For total_amount, extract the numeric value you see (e.g., "1234.56" not "$1,234.56"). If a field cannot be determined from the image, use empty string ("") for text fields or null for amounts.
 
 Output ONLY the JSON, no additional text."""
         
