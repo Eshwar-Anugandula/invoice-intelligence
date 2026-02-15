@@ -152,8 +152,8 @@ export default function ResetPasswordForm({ onPasswordReset }) {
 
   // Show error if user is not valid
   if (!userValid) {
-    const isUserNotFound = error && error.toLowerCase().includes('not found') || 
-                           error && error.toLowerCase().includes('please sign up');
+    const isUserNotFound = (error && error.toLowerCase().includes('not found')) || 
+                           (error && error.toLowerCase().includes('please sign up'));
     
     return (
       <div className="auth-wrapper">
